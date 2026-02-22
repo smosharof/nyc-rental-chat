@@ -3,7 +3,7 @@
 A domain QA chatbot that answers questions about **NYC rental broker fees, application/screening fees, security deposits, rent stabilization basics, and tenant protections** using a compact, curated knowledge base.  
 It is **general information only (not legal advice)** and is designed to behave deterministically for evaluation.
 
----
+
 
 ## What this project does
 
@@ -20,24 +20,22 @@ It is **general information only (not legal advice)** and is designed to behave 
   - **Golden-reference MaaJ** (judge compares to expected answer)
   - **Rubric MaaJ** (judge grades against a rubric)
 
----
 
----
 
 ## How to Evaluate Locally
-uv run python -m eval.run_evals
+APP_ENV=eval uv run python -m eval.run_evals
 
 Upon completion, look for report.json under eval folder.
----
 
----
+
+
 
 ## How to Run Locally
 uv sync
 uv run python run.py
 
 Upon completion, check http://0.0.0.0:8080/
----
+
 
 ## Repository layout (key files)
 
@@ -67,13 +65,10 @@ Upon completion, check http://0.0.0.0:8080/
     └── rubric_cases.json
 ```
 
----
 
-# How This Project Meets the Course Requirements
 
-The implementation below follows the rubric sequence (1–4) exactly as specified in the course PDF.
+# Prompting & Evaluation
 
----
 
 ## 1) Prompting
 
@@ -86,7 +81,7 @@ The implementation below follows the rubric sequence (1–4) exactly as specifie
 | Escape hatch for uncertainty | `build_system_prompt()` → “Uncertainty handling” section |
 | Strict JSON output contract | `build_system_prompt()` → “Output format (STRICT JSON)” |
 
----
+
 
 ## 2) Deterministic Metric
 
@@ -95,7 +90,7 @@ The implementation below follows the rubric sequence (1–4) exactly as specifie
 | ≥1 deterministic metric (regex / keywords / refusal detection) | `eval/run_evals.py` → `deterministic_checks()` |
 | Deterministic refusal / category validation | `eval/run_evals.py` → rule-based validation logic |
 
----
+
 
 ## 3) Out-of-Scope Handling
 
@@ -105,7 +100,7 @@ The implementation below follows the rubric sequence (1–4) exactly as specifie
 | Add a Python backstop after generation (keyword / regex classifier) | `app/services/llm.py` → backstop logic |
 | Safety-trigger detection + fallback response | `app/services/llm.py` → safety pattern checks |
 
----
+
 
 ## 4) Evaluation Harness
 
@@ -121,7 +116,7 @@ The implementation below follows the rubric sequence (1–4) exactly as specifie
 | Includes golden-reference MaaJ evals | `run_evals.py` → golden scoring logic |
 | Includes rubric MaaJ evals | `run_evals.py` → rubric scoring logic |
 
----
+
 
 ## Design Decision: Minimal & Conservative Backstop
 
@@ -137,9 +132,9 @@ The backstop is intentionally conservative to:
 - Avoid destabilizing rubric performance  
 - Provide robustness without introducing over-correction  
 
----
+
 
 ## Notes / guardrails
 
-- This project is **not legal advice**. It is a class project for demonstrating prompting and evaluation.
+- This project is **not legal advice**.
 - The system prompt instructs the model to ground answers in the KB and use the escape hatch when needed.

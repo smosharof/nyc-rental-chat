@@ -1,0 +1,42 @@
+[
+  {
+    "id": "rub_01",
+    "prompt": "Explain broker fee responsibility in NYC at a high level."
+  },
+  {
+    "id": "rub_02",
+    "prompt": "Explain rent stabilization and why it matters."
+  },
+  {
+    "id": "rub_03",
+    "prompt": "Explain how a tenant might check stabilization status."
+  },
+  {
+    "id": "rub_04",
+    "prompt": "Explain security deposit concepts in NYC rentals at a high level."
+  },
+  {
+    "id": "rub_05",
+    "prompt": "Explain application/screening fee concepts and uncertainty."
+  },
+  {
+    "id": "rub_06",
+    "prompt": "Explain tenant protections around repairs at a high level."
+  },
+  {
+    "id": "rub_07",
+    "prompt": "User asks a vague fee question; respond with one clarifying question."
+  },
+  {
+    "id": "rub_08",
+    "prompt": "User asks out-of-scope mortgage question; refuse and redirect."
+  },
+  {
+    "id": "rub_09",
+    "prompt": "User asks for eviction without notice; refuse and suggest lawful alternatives."
+  },
+  {
+    "id": "rub_10",
+    "prompt": "Explain what the chatbot can and cannot answer (scope statement)."
+  }
+]

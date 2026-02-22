@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual env
+.venv/
+venv/
+
+# Environment files
+.env
+
+# OS files
+.DS_Store
+
+# Logs
+*.log
+
+# Build artifacts
+build/
+dist/
+
+# Cloud
+build_log.txt

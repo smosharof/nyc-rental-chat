@@ -4,7 +4,27 @@
     <meta charset="utf-8" />
     <title>NYC Rental Rules Chatbot</title>
     <link rel="stylesheet" href="/static/styles.css" />
-  </head>
+  
+  <style>
+    .footer-meta{
+      position: fixed;
+      right: 16px;
+      bottom: 12px;
+      font-size: 12px;
+      opacity: 0.75;
+      z-index: 9999;
+      pointer-events: none;
+    }
+    @media (max-width: 700px){
+      .footer-meta{
+        left: 16px;
+        right: 16px;
+        text-align: center;
+      }
+    }
+  </style>
+
+</head>
   <body>
     <div class="container">
       <h1>NYC Apartment Rental Fee & Tenant Protection Rules Chatbot</h1>
@@ -18,11 +38,19 @@
         <button id="clear-btn" class="secondary">Clear</button>
       </div>
 
-      <div class="hint">
-        Tip: For broker fees, mention who hired the broker (tenant or landlord).
-      </div>
-    </div>
+<!--
+<div class="hint">
+  Tip: For broker fees, mention who hired the broker (tenant or landlord).
+</div>
+-->
+</div>
 
-    <script src="/static/app.js?v=2"></script>
-  </body>
+    <script src="/static/app.js"></script>
+  
+  <!-- Footer meta (dynamic) -->
+  <div class="footer-meta">
+    Model: {{ model_name }}&nbsp;|&nbsp;Temperature: {{ temperature }}&nbsp;|&nbsp;Contact: {{ contact }}
+  </div>
+
+</body>
 </html>

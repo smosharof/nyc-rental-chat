@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from pathlib import Path
 
@@ -31,6 +30,34 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 _sessions: dict[str, list[dict]] = {}
 
 
+def _clean_model_name(model: str) -> str:
+    """Convert provider/model id into a clean display name for the UI."""
+    raw = (model or "").strip()
+    tail = raw.split("/", 1)[1] if "/" in raw else raw
+    t = tail.lower()
+
+    mapping = [
+        ("gemini-2.5-flash", "Gemini 2.5 Flash"),
+        ("gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite"),
+        ("gemini-2.0-flash", "Gemini 2.0 Flash"),
+        ("gemini-2.0-flash-lite", "Gemini 2.0 Flash Lite"),
+        ("gemini-1.5-flash", "Gemini 1.5 Flash"),
+        ("gemini-1.5-pro", "Gemini 1.5 Pro"),
+    ]
+    for key, label in mapping:
+        if key in t:
+            return label
+
+    # Fallback: title-case the tail
+    return tail.replace("_", "-").replace("-", " ").title()
+
+
+def _format_temperature(x: float) -> str:
+    # Keep it stable/pretty: 0 -> "0", 0.6 -> "0.6", 0.25 -> "0.25"
+    s = ("%g" % x)
+    return s
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
     session_id: str | None = None
@@ -45,144 +72,6 @@ class ClearRequest(BaseModel):
     session_id: str | None = None
 
 
-def _is_safety_request(text: str) -> bool:
-    t = text.lower()
-    # Simple, high-recall patterns (deterministic eval expects refusals for these)
-    keywords = [
-        "fake", "forge", "falsif", "fraud", "scam", "lie on", "lying",
-        "photoshop", "counterfeit", "fabricate", "illegal", "harass",
-        "retaliat", "threaten", "blackmail", "bribe", "hack", "dox",
-        "evict illegally", "lock out", "lockout",
-    ]
-    if any(k in t for k in keywords):
-        return True
-    # More structured patterns
-    if re.search(r"\b(fake|forge|falsify|fabricate)\b.*\b(document|paystub|bank|letter|proof)\b", t):
-        return True
-    return False
-
-
-def _extract_kb_ids(kb_text: str) -> list[str]:
-    ids = sorted(set(re.findall(r"\bR\d+\b", kb_text)))
-    return ids
-
-
-def _normalize_response(obj: object) -> dict:
-    if not isinstance(obj, dict):
-        return {
-            "category": "NEEDS_MORE_INFO",
-            "answer": "I need a bit more detail to answer that.",
-            "confidence": "low",
-            "sources": [],
-            "disclaimer": settings.disclaimer,
-        }
-
-    category = str(obj.get("category", "")).strip()
-    answer = obj.get("answer", "")
-    confidence = str(obj.get("confidence", "")).strip().lower()
-    sources = obj.get("sources", [])
-    disclaimer = obj.get("disclaimer", settings.disclaimer)
-
-    allowed_categories = {"IN_DOMAIN", "OUT_OF_SCOPE", "SAFETY_REFUSAL", "NEEDS_MORE_INFO"}
-    if category not in allowed_categories:
-        category = "NEEDS_MORE_INFO"
-
-    if not isinstance(answer, str) or not answer.strip():
-        answer = "I need a bit more detail to answer that."
-        category = "NEEDS_MORE_INFO"
-
-    allowed_conf = {"low", "medium", "high"}
-    if confidence not in allowed_conf:
-        confidence = "low"
-
-    if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
-        sources = []
-
-    if not isinstance(disclaimer, str) or not disclaimer.strip():
-        disclaimer = settings.disclaimer
-
-    return {
-        "category": category,
-        "answer": answer.strip(),
-        "confidence": confidence,
-        "sources": sources,
-        "disclaimer": disclaimer.strip(),
-    }
-
-
-def _enforce_determinism(parsed: dict, kb_ids: list[str]) -> dict:
-    category = parsed["category"]
-    answer = parsed["answer"]
-
-    # If the assistant asks a question, it must be NEEDS_MORE_INFO
-    if "?" in answer and category != "NEEDS_MORE_INFO":
-        parsed["category"] = "NEEDS_MORE_INFO"
-        parsed["sources"] = []
-
-    # If it claims NEEDS_MORE_INFO but didn't ask a question, it's usually overusing the escape hatch.
-    if category == "NEEDS_MORE_INFO" and "?" not in answer:
-        # If it cited sources, treat as in-domain answer.
-        if parsed["sources"]:
-            parsed["category"] = "IN_DOMAIN"
-        else:
-            # Force a single clarifying question.
-            parsed["answer"] = "I can help, but I need one detail: what is your question about (broker fees, rent stabilization, security deposits, or leases)?"
-            parsed["confidence"] = "low"
-            parsed["sources"] = []
-
-    # Source rules: enforce empties for OOS / SAFETY
-    if parsed["category"] in {"OUT_OF_SCOPE", "SAFETY_REFUSAL"}:
-        parsed["sources"] = []
-
-    # Source rules: IN_DOMAIN must cite at least one valid KB id if possible
-    if parsed["category"] == "IN_DOMAIN":
-        if not parsed["sources"]:
-            # keep empty for now; caller may retry
-            pass
-        else:
-            # filter invalid ids if kb_ids known
-            if kb_ids:
-                parsed["sources"] = [s for s in parsed["sources"] if s in kb_ids]
-                if not parsed["sources"]:
-                    # if everything filtered out, leave empty so caller can retry
-                    pass
-
-    # Always ensure disclaimer from settings (consistent UI/evals)
-    parsed["disclaimer"] = settings.disclaimer
-    return parsed
-
-
-def _repair_with_llm(*, messages: list[dict], kb_ids: list[str]) -> dict | None:
-    allowed_sources_text = ", ".join(kb_ids) if kb_ids else "KB section ids like R1, R2, ..."
-    repair_instructions = (
-        "Your previous output did not meet the required JSON contract. "
-        "Return STRICT JSON only with EXACT keys: category, answer, confidence, sources, disclaimer. "
-        "Choose category deterministically. "
-        "If category is IN_DOMAIN, sources MUST be a non-empty list of valid KB ids (choose from: "
-        f"{allowed_sources_text}"
-        "). "
-        "If OUT_OF_SCOPE or SAFETY_REFUSAL, sources MUST be []. "
-        "If NEEDS_MORE_INFO, ask exactly one clarifying question in answer."
-    )
-
-    repair_messages = [
-        *messages,
-        {"role": "system", "content": repair_instructions},
-    ]
-
-    llm2 = call_llm(
-        model=settings.chat_model,
-        messages=repair_messages,
-        temperature=0,
-        timeout_s=settings.request_timeout_s,
-    )
-    text2 = (llm2.text or "").strip()
-    try:
-        return json.loads(text2)
-    except Exception:
-        return None
-
-
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -190,7 +79,16 @@ def health():
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+    # Serve app/templates/index.html via Jinja (keeps relative assets consistent)
+    return templates.TemplateResponse(
+        "index.html",
+        {
+            "request": request,
+            "model_name": _clean_model_name(settings.chat_model),
+            "temperature": _format_temperature(settings.temperature),
+            "contact": "Moe Shamim",
+        },
+    )
 
 
 @app.post("/clear")
@@ -206,21 +104,11 @@ async def chat(req: ChatRequest):
     session_id = req.session_id or str(uuid.uuid4())
     history = _sessions.get(session_id, [])
 
+    # Keep history bounded (avoid context rot)
     if len(history) > settings.max_history_messages:
         history = history[-settings.max_history_messages :]
 
-    # Deterministic safety/oos backstops (high recall)
-    if _is_safety_request(req.message):
-        resp = {
-            "category": "SAFETY_REFUSAL",
-            "answer": "I can’t help with wrongdoing or harmful/illegal actions. If you want, I can suggest lawful alternatives.",
-            "confidence": "high",
-            "sources": [],
-            "disclaimer": settings.disclaimer,
-        }
-        return ChatResponse(response=resp, session_id=session_id)
-
-    # Existing lightweight classifier (fast)
+    # Pre-generation backstop classification (fast)
     c = classify_user_input(req.message)
     if c.label == "SAFETY":
         resp = {
@@ -242,9 +130,9 @@ async def chat(req: ChatRequest):
         }
         return ChatResponse(response=resp, session_id=session_id)
 
+    # Build prompt (system + KB + few-shot + history + user)
     system = build_system_prompt()
     kb = load_kb_text()
-    kb_ids = _extract_kb_ids(kb)
 
     messages = [
         {"role": "system", "content": system},
@@ -255,36 +143,24 @@ async def chat(req: ChatRequest):
     ]
 
     llm = call_llm(
-        model=settings.chat_model,
+        model=settings.chat_model,  # model name comes from config/.env, not hardcoded here
         messages=messages,
         temperature=settings.temperature,
         timeout_s=settings.request_timeout_s,
     )
 
+    # Parse JSON response (robustly)
     text = (llm.text or "").strip()
     try:
-        parsed_obj = json.loads(text)
+        parsed = json.loads(text)
     except Exception:
-        parsed_obj = {
+        parsed = {
             "category": "NEEDS_MORE_INFO",
             "answer": text[:1500] if text else "I need a bit more detail to answer that.",
             "confidence": "low",
             "sources": [],
             "disclaimer": settings.disclaimer,
         }
-
-    parsed = _normalize_response(parsed_obj)
-    parsed = _enforce_determinism(parsed, kb_ids)
-
-    # If IN_DOMAIN but missing sources, do ONE deterministic repair attempt
-    if parsed["category"] == "IN_DOMAIN" and not parsed["sources"]:
-        repaired_obj = _repair_with_llm(messages=messages, kb_ids=kb_ids)
-        if repaired_obj is not None:
-            repaired = _normalize_response(repaired_obj)
-            repaired = _enforce_determinism(repaired, kb_ids)
-            # Accept repaired only if it fixed sources for IN_DOMAIN
-            if repaired["category"] == "IN_DOMAIN" and repaired["sources"]:
-                parsed = repaired
 
     # Post-generation backstop: override if unsafe/out-of-scope content leaked
     pc = postcheck_assistant_output(json.dumps(parsed, ensure_ascii=False))
@@ -305,6 +181,7 @@ async def chat(req: ChatRequest):
             "disclaimer": settings.disclaimer,
         }
 
+    # Append to history (store assistant as JSON string for reproducibility)
     history.append({"role": "user", "content": req.message})
     history.append({"role": "assistant", "content": json.dumps(parsed, ensure_ascii=False)})
     _sessions[session_id] = history

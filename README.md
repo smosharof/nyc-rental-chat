@@ -3,7 +3,7 @@
 A domain QA chatbot that answers questions about **NYC rental broker fees, application/screening fees, security deposits, rent stabilization basics, and tenant protections** using a compact, curated knowledge base.  
 It is **general information only (not legal advice)** and is designed to behave deterministically for evaluation.
 
-
+**Live URL** https://nyc-rental-chat-102616441396.us-central1.run.app/
 
 ## What this project does
 
